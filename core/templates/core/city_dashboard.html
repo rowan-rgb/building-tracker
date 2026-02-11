@@ -1,0 +1,213 @@
+<h2>City Dashboard</h2>
+
+<p><a href="/buildings/">Back to buildings</a></p>
+<p><a href="/export/city.csv">⬇ Export my city data (CSV)</a></p>
+
+<p>
+  <button id="btnAll" type="button">Show all</button>
+  <span id="areaStatus" style="margin-left:10px;">Area: All</span>
+</p>
+
+<p><strong>Total buildings:</strong> <span id="totalBuildings">{{ total_buildings }}</span></p>
+<p><strong>Total occupants:</strong> <span id="totalOccupants">{{ total_occupants }}</span></p>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"/>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<div style="display:flex; gap:20px; align-items:flex-start;">
+
+  <!-- Charts -->
+  <div style="flex:1;">
+    <h3>Buildings by classification</h3>
+    <canvas id="classChart" height="250"></canvas>
+
+    <h4 id="histTitle" style="margin-top:12px;">Click a bar to see an occupant histogram</h4>
+    <canvas id="occHist" height="250"></canvas>
+  </div>
+
+  <!-- Map -->
+  <div style="flex:1;">
+    <h3>Map (draw a rectangle to filter)</h3>
+    <div id="map" style="height: 580px;"></div>
+  </div>
+
+</div>
+
+<script>
+  // ----- DATA (all buildings for this city) -----
+  const allBuildings = [
+    {% for b in buildings %}
+      {
+        name: "{{ b.name|escapejs }}",
+        cls: "{{ b.classification|escapejs }}",
+        occ: {{ b.occupants }},
+        lat: {{ b.latitude }},
+        lng: {{ b.longitude }}
+      },
+    {% endfor %}
+  ];
+
+  let filtered = [...allBuildings];
+
+  function summarise(list) {
+    const totalBuildings = list.length;
+    const totalOccupants = list.reduce((s, x) => s + (Number(x.occ) || 0), 0);
+
+    const counts = {};
+    list.forEach(x => { counts[x.cls] = (counts[x.cls] || 0) + 1; });
+
+    const labels = Object.keys(counts).sort();
+    const values = labels.map(k => counts[k]);
+
+    return { totalBuildings, totalOccupants, labels, values };
+  }
+
+  // ----- MAP -----
+  var map = L.map('map').setView([-33.9249, 18.4241], 11);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  // Layer for markers (so we can redraw)
+  let markerLayer = L.layerGroup().addTo(map);
+
+  function redrawPins(list) {
+    markerLayer.clearLayers();
+    const bounds = [];
+
+    list.forEach(b => {
+      L.marker([b.lat, b.lng])
+        .addTo(markerLayer)
+        .bindPopup(b.name);
+
+      bounds.push([b.lat, b.lng]);
+    });
+
+    if (bounds.length) {
+      map.fitBounds(bounds, { padding: [20, 20] });
+    }
+  }
+
+  // Leaflet Draw rectangle selection
+  const drawnItems = new L.FeatureGroup();
+  map.addLayer(drawnItems);
+
+  const drawControl = new L.Control.Draw({
+    edit: { featureGroup: drawnItems, edit: false, remove: true },
+    draw: {
+      polygon: false, polyline: false, circle: false, circlemarker: false, marker: false,
+      rectangle: true
+    }
+  });
+  map.addControl(drawControl);
+
+  // ----- CHARTS -----
+  function makeHistogram(vals, binSize = 10) {
+    if (!vals.length) return { hLabels: ["No data"], counts: [0] };
+
+    const maxV = Math.max(...vals);
+    const bins = Math.max(1, Math.ceil((maxV + 1) / binSize));
+    const counts = new Array(bins).fill(0);
+
+    vals.forEach(v => {
+      const i = Math.min(bins - 1, Math.floor(v / binSize));
+      counts[i] += 1;
+    });
+
+    const hLabels = counts.map((_, i) => `${i * binSize}-${(i + 1) * binSize - 1}`);
+    return { hLabels, counts };
+  }
+
+  let occChart = null;
+
+  function clearHistogram() {
+    document.getElementById("histTitle").textContent = "Click a bar to see an occupant histogram";
+    if (occChart) { occChart.destroy(); occChart = null; }
+  }
+
+  function renderHistogramForClass(cls) {
+    const vals = filtered.filter(x => x.cls === cls).map(x => x.occ);
+    const { hLabels, counts } = makeHistogram(vals, 10);
+
+    document.getElementById("histTitle").textContent = `Occupant histogram: ${cls}`;
+
+    if (occChart) occChart.destroy();
+
+    occChart = new Chart(document.getElementById("occHist"), {
+      type: "bar",
+      data: {
+        labels: hLabels,
+        datasets: [{ label: "# buildings", data: counts }]
+      },
+      options: {
+        responsive: true,
+        scales: { y: { beginAtZero: true } }
+      }
+    });
+  }
+
+  const init = summarise(filtered);
+
+  const classChart = new Chart(document.getElementById("classChart"), {
+    type: "bar",
+    data: {
+      labels: init.labels,
+      datasets: [{ label: "Buildings", data: init.values }]
+    },
+    options: {
+      responsive: true,
+      scales: { y: { beginAtZero: true } },
+      onClick: (evt, elements) => {
+        if (!elements.length) return;
+        const i = elements[0].index;
+        const cls = classChart.data.labels[i];
+        renderHistogramForClass(cls);
+      }
+    }
+  });
+
+  function redrawChartsAndTotals(list) {
+    const s = summarise(list);
+
+    document.getElementById("totalBuildings").textContent = s.totalBuildings;
+    document.getElementById("totalOccupants").textContent = s.totalOccupants;
+
+    classChart.data.labels = s.labels;
+    classChart.data.datasets[0].data = s.values;
+    classChart.update();
+
+    clearHistogram();
+  }
+
+  // ----- FILTER EVENTS -----
+  map.on(L.Draw.Event.CREATED, function (e) {
+    drawnItems.clearLayers();
+    drawnItems.addLayer(e.layer);
+
+    const b = e.layer.getBounds();
+    filtered = allBuildings.filter(x => b.contains([x.lat, x.lng]));
+
+    document.getElementById("areaStatus").textContent = "Area: Selected";
+    redrawPins(filtered);
+    redrawChartsAndTotals(filtered);
+  });
+
+  document.getElementById("btnAll").addEventListener("click", () => {
+    drawnItems.clearLayers();
+    filtered = [...allBuildings];
+
+    document.getElementById("areaStatus").textContent = "Area: All";
+    redrawPins(filtered);
+    redrawChartsAndTotals(filtered);
+  });
+
+  // ----- INIT -----
+  redrawPins(filtered);
+  redrawChartsAndTotals(filtered);
+</script>

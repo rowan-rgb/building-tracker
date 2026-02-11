@@ -1,0 +1,13 @@
+{% extends "admin/base.html" %}
+{% load i18n static %}
+
+{% block branding %}
+  <h1 id="site-name">
+    <a href="{% url 'admin:index' %}">Administration</a>
+  </h1>
+  <div style="margin: 8px 0 0 0;">
+    <a href="/" style="font-size:14px;">← Back to Building Tracker</a>
+  </div>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

@@ -1,0 +1,81 @@
+<h2>{{ title }}</h2>
+
+<link
+  rel="stylesheet"
+  href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link
+  rel="stylesheet"
+  href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css"
+/>
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+<div id="map" style="height: 300px; margin-bottom: 12px;"></div>
+
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Save</button>
+</form>
+
+<p><a href="/buildings/">Back to list</a></p>
+
+<script>
+  var map = L.map('map').setView([-33.9249, 18.4241], 11);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  
+    // Address search box
+  L.Control.geocoder({
+    defaultMarkGeocode: false
+  })
+  .on('markgeocode', function(e) {
+    const latlng = e.geocode.center;
+
+    if (marker) map.removeLayer(marker);
+    marker = L.marker(latlng).addTo(map);
+
+    map.setView(latlng, 16);
+
+    setLatLng(latlng.lat, latlng.lng);
+    document.getElementById('id_street_address').value = e.geocode.name;
+  })
+  .addTo(map);
+
+  var marker = null;
+
+  function setLatLng(lat, lng) {
+    document.getElementById('id_latitude').value = lat.toFixed(6);
+    document.getElementById('id_longitude').value = lng.toFixed(6);
+  }
+
+  async function reverseGeocode(lat, lng) {
+    // Nominatim reverse geocode (free, best-effort)
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`;
+    const res = await fetch(url, {
+      headers: { "Accept": "application/json" }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.display_name || null;
+  }
+
+  map.on('click', async function(e) {
+    if (marker) map.removeLayer(marker);
+    marker = L.marker(e.latlng).addTo(map);
+
+    const lat = e.latlng.lat;
+    const lng = e.latlng.lng;
+
+    setLatLng(lat, lng);
+
+    // Fill address if we can
+    const address = await reverseGeocode(lat, lng);
+    if (address) {
+      document.getElementById('id_street_address').value = address;
+    }
+  });
+</script>

@@ -1,0 +1,96 @@
+<h2>Admin Dashboard</h2>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<p><a href="/">Home</a></p>
+<form method="get" style="margin-bottom:12px;">
+  <label for="city"><strong>Filter by city:</strong></label>
+  <select name="city" id="city" onchange="this.form.submit()">
+    <option value="">All cities</option>
+    {% for c in all_cities %}
+      <option value="{{ c.name }}" {% if selected_city == c.name %}selected{% endif %}>
+        {{ c.name }}
+      </option>
+    {% endfor %}
+  </select>
+  <noscript><button type="submit">Apply</button></noscript>
+</form>
+
+<p><strong>Total buildings (current filter):</strong> {{ total_buildings }}</p>
+
+<p>
+  <a href="/export/all.csv{% if selected_city %}?city={{ selected_city|urlencode }}{% endif %}">
+    ⬇ Export {% if selected_city %}{{ selected_city }}{% else %}all cities{% endif %} (CSV)
+  </a>
+</p>
+
+<h3>Buildings per city (all data)</h3>
+<ul>
+  {% for row in by_city %}
+    <li>{{ row.city__name }}: {{ row.count }}</li>
+  {% empty %}
+    <li>No data yet.</li>
+  {% endfor %}
+</ul>
+
+<p><strong>Total occupants (current filter):</strong> {{ total_occupants }}</p>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<div style="display:flex; gap:20px; align-items:flex-start;">
+
+  <div style="flex:1;">
+    <h3>Buildings by classification (current filter)</h3>
+    <canvas id="adminClassChart" height="220"></canvas>
+  </div>
+
+  <div style="flex:1;">
+    <h3>Map (current filter)</h3>
+    <div id="map" style="height: 520px;"></div>
+  </div>
+
+</div>
+
+<script>
+  window.addEventListener("load", function () {
+    const labels = [
+      {% for row in by_class %}"{{ row.classification|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}
+    ];
+    const values = [
+      {% for row in by_class %}{{ row.count }}{% if not forloop.last %},{% endif %}{% endfor %}
+    ];
+
+    const canvas = document.getElementById("adminClassChart");
+    if (!canvas) return;
+
+    new Chart(canvas, {
+      type: "bar",
+      data: { labels: labels, datasets: [{ label: "Buildings", data: values }] },
+      options: { responsive: true, scales: { y: { beginAtZero: true } } }
+    });
+  });
+</script>
+
+<script>
+  var map = L.map('map').setView([-33.9249, 18.4241], 5);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  var bounds = [];
+
+  {% for b in buildings %}
+    L.marker([{{ b.latitude }}, {{ b.longitude }}])
+      .addTo(map)
+      .bindPopup("{{ b.city.name|escapejs }} - {{ b.name|escapejs }}");
+
+    bounds.push([{{ b.latitude }}, {{ b.longitude }}]);
+  {% endfor %}
+
+  if (bounds.length > 0) {
+    map.fitBounds(bounds, { padding: [20,20] });
+  }
+</script>
+

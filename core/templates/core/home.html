@@ -1,0 +1,55 @@
+<h1>Building Tracker</h1>
+
+<link rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+{% if user.is_authenticated %}
+  <p>You are logged in as <strong>{{ user.username }}</strong>.</p>
+  <p>
+    {% if user.is_staff %}
+      <a href="/admin-dashboard/">Admin Dashboard</a> |
+      <a href="/admin/">Admin Homepage</a> |
+      <a href="/logout/">Logout</a>
+    {% else %}
+      <a href="/dashboard/">Dashboard</a> |
+      <a href="/buildings/">My Buildings</a> |
+      <a href="/logout/">Logout</a>
+    {% endif %}
+  </p>
+{% else %}
+  <p>
+    <a href="/signup/">City Sign Up</a> |
+    <a href="/login/">Login</a> |
+    <a href="/admin/">Admin</a>
+  </p>
+{% endif %}
+
+<div id="home-map" style="height: 620px; margin: 12px 0;"></div>
+
+<script>
+  var homeMap = L.map('home-map').setView([-33.9249, 18.4241], 12);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(homeMap);
+
+  var bounds = [];
+
+  {% if buildings %}
+    {% for b in buildings %}
+      L.marker([{{ b.latitude }}, {{ b.longitude }}])
+        .addTo(homeMap)
+        .bindPopup("{% if user.is_staff %}{{ b.city.name|escapejs }} - {% endif %}{{ b.name|escapejs }}");
+
+      bounds.push([{{ b.latitude }}, {{ b.longitude }}]);
+    {% endfor %}
+
+    if (bounds.length > 0) {
+      homeMap.fitBounds(bounds, { padding: [20, 20] });
+    }
+  {% endif %}
+</script>
+
+
